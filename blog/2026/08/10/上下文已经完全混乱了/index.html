@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../../../../../assets/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -33,10 +33,10 @@
       
     
     
-      <link rel="stylesheet" href="../../../../../assets/stylesheets/main.ec1eaa64.min.css">
+      <link rel="stylesheet" href="../../../../../assets/stylesheets/main.57a0d79d.min.css">
       
         
-        <link rel="stylesheet" href="../../../../../assets/stylesheets/palette.ab4e12ef.min.css">
+        <link rel="stylesheet" href="../../../../../assets/stylesheets/palette.fb2fffe2.min.css">
       
       
 
@@ -57,7 +57,7 @@
     
       <link rel="stylesheet" href="../../../../../stylesheets/extra.css">
     
-    <script>__md_scope=new URL("../../../../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../../../../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -626,9 +626,16 @@
 
 <h2 id="oss">oss配置<a class="headerlink" href="#oss" title="Permanent link">&para;</a></h2>
 <h3 id="ossutil">ossutil的使用<a class="headerlink" href="#ossutil" title="Permanent link">&para;</a></h3>
-<p>待续……</p>
+<p>本来只是想给非遗代表点配封面图，结果先从修ossutil开始。本机已经有一个<code>ossutil64.exe</code>，看着像是以前装过，实际只有9字节，显然没下完整。重新下载了windows-amd64版，核对SHA256后才敢用，旧的改名为<code>.bak</code>留着。最后安装的是<code>ossutil 2.3.0</code>，路径很长，但能用就行。</p>
+<p>常用命令其实就那几个：<code>config</code>配置凭证，<code>cp</code>上传，<code>ls</code>看对象列表，<code>du</code>核对总大小。真正需要注意的是权限。没有图省事直接给整个bucket开全权，而是给RAM用户加了自定义策略<code>oss-nmh-cover-upload</code>，只允许<code>oss:PutObject</code>，资源也限定在<code>chronocityatlas-assets/nmh_points/*</code>。本次需求只是把图片传上去，没必要顺便获得其他操作能力。</p>
+<p>也因为没有<code>GetObjectAcl</code>，用<code>ossutil stat</code>查看对象信息时会报403。第一次看到还以为上传失败了，实际对象存在，公网也能正常读取。只是当前账号看不了对象级ACL，暂时也不需要为了看个属性继续扩权。</p>
+<p>上传还是先拿样本试水。先传<code>MNH_6.jpg</code>，确认公网URL返回200，再批量处理。最后一共上传了550张封面到<code>oss://chronocityatlas-assets/nmh_points/cover_img/</code>，文件名是<code>MNH_&lt;OBJECTID&gt;.jpg</code>，和数据库里的<code>objectid</code>对应；<code>manifest.csv</code>和<code>manifest.jsonl</code>也一起传上去，免得图片上传完之后反而说不清来源。</p>
+<p>传完也不算结束。又用<code>ls</code>和<code>du</code>核对对象数和字节数，<code>cover_img/</code>是550个对象，整个<code>nmh_points/</code>加上两份manifest是552个，总大小和本地一致。再抽查<code>MNH_6.jpg</code>、<code>MNH_101.jpg</code>、<code>MNH_1051.jpg</code>的公网地址，HTTP状态、<code>image/jpeg</code>类型和文件字节数都对上，才算真的完成。本地原始图片不动，数据库再补上<code>cover_image_key</code>和<code>cover_img_url</code>两个字段，前端通过已有的<code>getCoverImageUrl()</code>拼接地址。云存储本身到这里反而不复杂，前面的权限和后面的校验比较费事。</p>
 <h3 id="postgresql">postgresql自动启动<a class="headerlink" href="#postgresql" title="Permanent link">&para;</a></h3>
-<p>待续……</p>
+<p>这个属于看起来不该成为问题、但总会在开发前跳出来刷存在感的问题。项目依赖PostgreSQL/PostGIS，服务没启动时页面可能还能打开，API却已经连不上数据库了。每次都要先去<code>services.msc</code>里看一眼，再手动启动，操作不复杂，就是很打断节奏。</p>
+<p>最后加了<code>scripts/ensure_postgres_service.ps1</code>。脚本先检查<code>postgresql-x64-18</code>服务是否存在，找不到就直接报错；存在但不是Automatic就改成自动启动，没在Running就启动，并等待它进入运行状态，最后再重新检查一次。修改启动类型和启动服务需要管理员权限，权限不足时也会明确失败，不会打印一句成功然后继续往下跑。</p>
+<p>然后把它接到<code>frontend/package.json</code>的<code>dev</code>命令前面。现在启动顺序是PostgreSQL检查 → GeoServer readiness检查 → Next.js，根目录和<code>frontend/</code>里的<code>npm run dev</code>都会走这条链。GeoServer也不能只看Windows服务是不是Running，还要等WMS capabilities和代表性的GetMap PNG都通过，不然就是服务看着活着，地图还没醒。</p>
+<p>这套东西只负责自动启动和就绪检查，不负责修复数据库，更不能替代备份。PostgreSQL自身的异常和崩溃还是得另外查。至少下次运行项目时，不用再先手动开一圈服务，才能开始处理真正要写的东西。</p>
 
 
 
@@ -689,10 +696,10 @@
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "../../../../..", "features": ["navigation.tabs", "navigation.top", "search.suggest", "content.code.copy"], "search": "../../../../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "\u5df2\u590d\u5236", "clipboard.copy": "\u590d\u5236", "search.result.more.one": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.more.other": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 # \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.none": "\u6ca1\u6709\u627e\u5230\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.one": "\u627e\u5230 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.other": "# \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.placeholder": "\u952e\u5165\u4ee5\u5f00\u59cb\u641c\u7d22", "search.result.term.missing": "\u7f3a\u5c11", "select.version": "\u9009\u62e9\u5f53\u524d\u7248\u672c"}, "version": null}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "../../../../..", "features": ["navigation.tabs", "navigation.top", "search.suggest", "content.code.copy"], "search": "../../../../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "\u5df2\u590d\u5236", "clipboard.copy": "\u590d\u5236", "search.result.more.one": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.more.other": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 # \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.none": "\u6ca1\u6709\u627e\u5230\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.one": "\u627e\u5230 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.other": "# \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.placeholder": "\u952e\u5165\u4ee5\u5f00\u59cb\u641c\u7d22", "search.result.term.missing": "\u7f3a\u5c11", "select.version": "\u9009\u62e9\u5f53\u524d\u7248\u672c"}, "version": null}</script>
     
     
-      <script src="../../../../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      <script src="../../../../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
         <script src="../../../../../javascripts/hero-particles.js"></script>
       
